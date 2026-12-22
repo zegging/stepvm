@@ -3,10 +3,14 @@ FROM ubuntu:24.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential ca-certificates cmake curl git libclang-dev pkg-config \
-    flex bison libelf-dev libssl-dev bc cpio xz-utils dwarves \
-    musl-tools e2fsprogs iproute2 nftables libseccomp-dev python3 python3-pip \
-    && rm -rf /var/lib/apt/lists/*
+    autoconf automake build-essential ca-certificates cmake curl git gperf \
+    libclang-dev libtool pkg-config flex bison libelf-dev libssl-dev bc cpio \
+    xz-utils dwarves musl-tools e2fsprogs iproute2 nftables python3 python3-pip \
+    && git clone --depth 1 --branch v2.6.2 https://github.com/seccomp/libseccomp /tmp/libseccomp \
+    && cd /tmp/libseccomp && ./autogen.sh \
+    && ./configure --prefix=/usr --libdir="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
+    && make -j"$(nproc)" && make install && ldconfig \
+    && rm -rf /tmp/libseccomp /var/lib/apt/lists/*
 
 # Install Rust stable + musl target
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable

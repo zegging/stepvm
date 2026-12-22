@@ -16,12 +16,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install system dependencies
+      - name: Install system dependencies (including libseccomp >= 2.6 for Firecracker seccompiler)
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential cmake libclang-dev pkg-config libseccomp-dev musl-tools \
-            e2fsprogs iproute2 nftables
+            autoconf automake build-essential cmake gperf libclang-dev \
+            libtool musl-tools pkg-config e2fsprogs iproute2 nftables
+          if ! pkg-config --atleast-version=2.6.0 libseccomp; then
+            git clone --depth 1 --branch v2.6.2 https://github.com/seccomp/libseccomp /tmp/libseccomp
+            pushd /tmp/libseccomp
+            ./autogen.sh
+            ./configure --prefix=/usr --libdir="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
+            make -j"$(nproc)"
+            sudo make install
+            sudo ldconfig
+            popd
+            rm -rf /tmp/libseccomp
+          fi
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
