@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "stepvm"
 version = "0.1.0"
 description = "Python SDK for stepvm: Sub-10ms step-level MicroVM snapshot, in-place rollback, and zero-copy branching sandbox for AI Agents"
-readme = "../../README.md"
+readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Zegging" }]
