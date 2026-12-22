@@ -1,0 +1,22 @@
+[package]
+name = "step-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Host node orchestrator, StateID DAG ledger, and dual-mode netns manager for stepvm"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+libc.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+step-store = { path = "../step-store" }
+thiserror.workspace = true
+tokio.workspace = true
+uffd-forkd = { path = "../uffd-forkd" }
+uuid.workspace = true

@@ -1,0 +1,26 @@
+stepvm
+Copyright 2026 Zegging and stepvm Contributors
+
+This repository distributes user-space Rust crates, orchestration services,
+benchmarks, and patch sets under the Apache License, Version 2.0.
+
+Third-Party Notices:
+
+1. patches/firecracker/ applies modifications to upstream Firecracker
+   (https://github.com/firecracker-microvm/firecracker):
+   Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+   Portions Copyright The Chromium OS Authors. All rights reserved.
+   Licensed under the Apache License, Version 2.0.
+
+2. patches/envd/ applies modifications to upstream E2B Runtime envd
+   (https://github.com/e2b-dev/runtime/tree/main/packages/envd):
+   Copyright E2B.dev and contributors.
+   Licensed under the Apache License, Version 2.0.
+
+Kernel Isolation Notice:
+   The directory `kernel/` contains the guest Linux kernel driver (`step_pv`)
+   and kernel configuration fragments, which are licensed strictly and
+   separately under the GNU General Public License v2.0 only (`GPL-2.0-only`),
+   as declared in `kernel/LICENSE.GPL-2.0`. User-space components interact with
+   the guest kernel exclusively across hardware port-I/O and shared memory ABI
+   boundaries.

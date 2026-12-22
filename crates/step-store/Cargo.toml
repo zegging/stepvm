@@ -1,0 +1,19 @@
+[package]
+name = "step-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "3-level CoW Radix Tree and 4 KiB Slot Arena snapshot storage engine for stepvm"
+
+[dependencies]
+libc.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "uffd-forkd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Shared memfd pool and UFFDIO_CONTINUE zero-copy parallel fork daemon for stepvm"
+
+[dependencies]
+libc.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+step-store = { path = "../step-store" }
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

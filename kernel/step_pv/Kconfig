@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config STEP_PV
+	bool "stepvm quiescent-point paravirtualization driver"
+	depends on VIRT_DRIVERS && X86_64
+	select VMGENID
+	default y
+	help
+	  Built-in guest paravirtualization driver for stepvm. Allocates a
+	  physically contiguous shared control header and dynamic max_pfn
+	  free-page bitmap registered via PIO port 0x0510, exports quiescent
+	  free-page bitmaps in two-stage deadlock-free stop_machine() via PIO
+	  port 0x0514, and refreshes CSPRNG entropy and CLOCK_REALTIME on
+	  snapshot resume or fork.

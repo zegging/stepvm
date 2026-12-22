@@ -1,0 +1,357 @@
+diff --git a/packages/envd/main.go b/packages/envd/main.go
+index 186819c..99ea9e3 100644
+--- a/packages/envd/main.go
++++ b/packages/envd/main.go
+@@ -501,6 +501,8 @@ func run(stop <-chan struct{}) error {
+ 		}
+ 	})
+ 
++	registerStepvmRoutes(m, defaults)
++
+ 	// The same handler on the VM's vsock device, so the host's calls do not
+ 	// depend on the sandbox network. In a VM without the device nothing
+ 	// reaches this listener; a kernel without vsock support serves TCP only.
+diff --git a/packages/envd/routes_test.go b/packages/envd/routes_test.go
+index 0d679df..4d5c6e6 100644
+--- a/packages/envd/routes_test.go
++++ b/packages/envd/routes_test.go
+@@ -32,6 +32,9 @@ const envdSpecFile = "spec/envd.yaml"
+ // proxy will route it to the internet.
+ var handRegisteredRoutes = []string{
+ 	"/upgrade",
++	"/stepvm/step",
++	"/stepvm/exec",
++	"/stepvm/quiesce",
+ }
+ 
+ // chiRoutingMethods are the chi.Router methods that bind a pattern to a handler.
+diff --git a/packages/envd/stepvm_linux.go b/packages/envd/stepvm_linux.go
+new file mode 100644
+index 0000000..591fffa
+--- /dev/null
++++ b/packages/envd/stepvm_linux.go
+@@ -0,0 +1,292 @@
++//go:build linux
++
++package main
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"net/http"
++	"os"
++	"os/exec"
++	"strings"
++	"sync"
++	"syscall"
++	"time"
++
++	"github.com/go-chi/chi/v5"
++
++	"github.com/e2b-dev/infra/packages/envd/internal/execcontext"
++)
++
++const (
++	stepvmFIFreeze       = 0xC0045877 // _IOWR('X', 119, int)
++	stepvmFIThaw         = 0xC0045878 // _IOWR('X', 120, int)
++	stepvmIocSnapshot    = 0x00005301 // _IO('S', 0x01)
++	stepvmDevPath        = "/dev/step_pv"
++	stepvmDropCachesPath = "/proc/sys/vm/drop_caches"
++)
++
++var stepvmQuiesceMu sync.Mutex
++
++type stepvmStepRequest struct {
++	Cmd        string            `json:"cmd"`
++	Cwd        string            `json:"cwd"`
++	Env        map[string]string `json:"env"`
++	DropCaches bool              `json:"drop_caches"`
++	TimeoutMs  int64             `json:"timeout_ms"`
++}
++
++type stepvmStepResponse struct {
++	Stdout   string `json:"stdout"`
++	Stderr   string `json:"stderr"`
++	ExitCode int    `json:"exit_code"`
++	Quiesced bool   `json:"quiesced"`
++}
++
++type stepvmQuiesceRequest struct {
++	DropCaches bool `json:"drop_caches"`
++}
++
++type stepvmQuiesceResponse struct {
++	Quiesced bool `json:"quiesced"`
++}
++
++type stepvmErrorResponse struct {
++	Error    string `json:"error"`
++	Quiesced bool   `json:"quiesced"`
++}
++
++func writeStepvmJSON(w http.ResponseWriter, status int, payload any) {
++	w.Header().Set("Connection", "close")
++	w.Header().Set("Cache-Control", "no-store")
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	_ = json.NewEncoder(w).Encode(payload)
++}
++
++// stepvmQuiesceAndSnapshot drives the guest into a clean quiescent point and
++// invokes /dev/step_pv (STEP_IOC_SNAPSHOT) before thawing the root filesystem.
++func stepvmQuiesceAndSnapshot(dropCaches bool) error {
++	stepvmQuiesceMu.Lock()
++	defer stepvmQuiesceMu.Unlock()
++
++	syscall.Sync()
++
++	rootFile, err := os.Open("/")
++	if err != nil {
++		return fmt.Errorf("open /: %w", err)
++	}
++	defer rootFile.Close()
++
++	frozen := false
++	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, rootFile.Fd(), uintptr(stepvmFIFreeze), 0); errno != 0 {
++		switch errno {
++		case syscall.EBUSY:
++			frozen = true
++		case syscall.EOPNOTSUPP, syscall.ENOTTY, syscall.EINVAL:
++			// Root filesystem does not implement FIFREEZE (e.g., initramfs/tmpfs).
++		default:
++			return fmt.Errorf("ioctl FIFREEZE /: %w", errno)
++		}
++	} else {
++		frozen = true
++	}
++
++	thaw := func() error {
++		if !frozen {
++			return nil
++		}
++		frozen = false
++		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, rootFile.Fd(), uintptr(stepvmFIThaw), 0); errno != 0 && errno != syscall.EINVAL {
++			return fmt.Errorf("ioctl FITHAW /: %w", errno)
++		}
++		return nil
++	}
++	defer func() {
++		_ = thaw()
++	}()
++
++	if dropCaches {
++		if err := os.WriteFile(stepvmDropCachesPath, []byte("3\n"), 0o200); err != nil {
++			return fmt.Errorf("write %s: %w", stepvmDropCachesPath, err)
++		}
++	}
++
++	pvFile, err := os.OpenFile(stepvmDevPath, os.O_RDWR, 0)
++	if err != nil {
++		return fmt.Errorf("open %s: %w", stepvmDevPath, err)
++	}
++	defer pvFile.Close()
++
++	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, pvFile.Fd(), uintptr(stepvmIocSnapshot), 0); errno != 0 {
++		return fmt.Errorf("ioctl STEP_IOC_SNAPSHOT: %w", errno)
++	}
++
++	return thaw()
++}
++
++func stepvmRunShell(parentCtx context.Context, req *stepvmStepRequest, defaults *execcontext.Defaults) (string, string, int, error) {
++	ctx := parentCtx
++	if req.TimeoutMs > 0 {
++		var cancel context.CancelFunc
++		ctx, cancel = context.WithTimeout(ctx, time.Duration(req.TimeoutMs)*time.Millisecond)
++		defer cancel()
++	}
++
++	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", req.Cmd)
++	if req.Cwd != "" {
++		cmd.Dir = req.Cwd
++	}
++
++	envMap := make(map[string]string, 32)
++	for _, kv := range os.Environ() {
++		if k, v, ok := strings.Cut(kv, "="); ok {
++			envMap[k] = v
++		}
++	}
++	if defaults != nil && defaults.EnvVars != nil {
++		for k, v := range defaults.EnvVars.All() {
++			envMap[k] = v
++		}
++	}
++	for k, v := range req.Env {
++		envMap[k] = v
++	}
++	envSlice := make([]string, 0, len(envMap))
++	for k, v := range envMap {
++		envSlice = append(envSlice, k+"="+v)
++	}
++	cmd.Env = envSlice
++
++	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
++	cmd.Cancel = func() error {
++		if cmd.Process != nil {
++			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
++		}
++		return nil
++	}
++	cmd.WaitDelay = 200 * time.Millisecond
++
++	var stdoutBuf, stderrBuf bytes.Buffer
++	cmd.Stdout = &stdoutBuf
++	cmd.Stderr = &stderrBuf
++
++	runErr := cmd.Run()
++	exitCode := 0
++	if runErr != nil {
++		var exitErr *exec.ExitError
++		if errors.As(runErr, &exitErr) {
++			if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
++				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
++					exitCode = 124
++				} else {
++					exitCode = 128 + int(ws.Signal())
++				}
++			} else {
++				exitCode = exitErr.ExitCode()
++			}
++		} else {
++			return "", "", -1, fmt.Errorf("exec /bin/sh: %w", runErr)
++		}
++	}
++	return stdoutBuf.String(), stderrBuf.String(), exitCode, nil
++}
++
++func registerStepvmRoutes(m chi.Router, defaults *execcontext.Defaults) {
++	m.Post("/stepvm/step", func(w http.ResponseWriter, r *http.Request) {
++		defer r.Body.Close()
++
++		var req stepvmStepRequest
++		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
++			writeStepvmJSON(w, http.StatusBadRequest, stepvmErrorResponse{
++				Error:    fmt.Sprintf("decode request body: %v", err),
++				Quiesced: false,
++			})
++			return
++		}
++
++		stdout, stderr, exitCode, err := stepvmRunShell(r.Context(), &req, defaults)
++		if err != nil {
++			writeStepvmJSON(w, http.StatusInternalServerError, stepvmErrorResponse{
++				Error:    err.Error(),
++				Quiesced: false,
++			})
++			return
++		}
++
++		if err := stepvmQuiesceAndSnapshot(req.DropCaches); err != nil {
++			writeStepvmJSON(w, http.StatusInternalServerError, stepvmErrorResponse{
++				Error:    err.Error(),
++				Quiesced: false,
++			})
++			return
++		}
++
++		writeStepvmJSON(w, http.StatusOK, stepvmStepResponse{
++			Stdout:   stdout,
++			Stderr:   stderr,
++			ExitCode: exitCode,
++			Quiesced: true,
++		})
++	})
++
++	m.Post("/stepvm/exec", func(w http.ResponseWriter, r *http.Request) {
++		defer r.Body.Close()
++
++		var req stepvmStepRequest
++		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
++			writeStepvmJSON(w, http.StatusBadRequest, stepvmErrorResponse{
++				Error:    fmt.Sprintf("decode request body: %v", err),
++				Quiesced: false,
++			})
++			return
++		}
++
++		stdout, stderr, exitCode, err := stepvmRunShell(r.Context(), &req, defaults)
++		if err != nil {
++			writeStepvmJSON(w, http.StatusInternalServerError, stepvmErrorResponse{
++				Error:    err.Error(),
++				Quiesced: false,
++			})
++			return
++		}
++
++		writeStepvmJSON(w, http.StatusOK, stepvmStepResponse{
++			Stdout:   stdout,
++			Stderr:   stderr,
++			ExitCode: exitCode,
++			Quiesced: false,
++		})
++	})
++
++	m.Post("/stepvm/quiesce", func(w http.ResponseWriter, r *http.Request) {
++		defer r.Body.Close()
++
++		var req stepvmQuiesceRequest
++		if r.Body != nil {
++			if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
++				writeStepvmJSON(w, http.StatusBadRequest, stepvmErrorResponse{
++					Error:    fmt.Sprintf("decode request body: %v", err),
++					Quiesced: false,
++				})
++				return
++			}
++		}
++
++		if err := stepvmQuiesceAndSnapshot(req.DropCaches); err != nil {
++			writeStepvmJSON(w, http.StatusInternalServerError, stepvmErrorResponse{
++				Error:    err.Error(),
++				Quiesced: false,
++			})
++			return
++		}
++
++		writeStepvmJSON(w, http.StatusOK, stepvmQuiesceResponse{
++			Quiesced: true,
++		})
++	})
++}
+diff --git a/packages/envd/stepvm_other.go b/packages/envd/stepvm_other.go
+new file mode 100644
+index 0000000..a4d42f1
+--- /dev/null
++++ b/packages/envd/stepvm_other.go
+@@ -0,0 +1,26 @@
++//go:build !linux
++
++package main
++
++import (
++	"net/http"
++
++	"github.com/go-chi/chi/v5"
++
++	"github.com/e2b-dev/infra/packages/envd/internal/execcontext"
++)
++
++func registerStepvmRoutes(m chi.Router, _ *execcontext.Defaults) {
++	m.Post("/stepvm/step", func(w http.ResponseWriter, _ *http.Request) {
++		w.Header().Set("Connection", "close")
++		http.Error(w, "stepvm requires linux", http.StatusNotImplemented)
++	})
++	m.Post("/stepvm/exec", func(w http.ResponseWriter, _ *http.Request) {
++		w.Header().Set("Connection", "close")
++		http.Error(w, "stepvm requires linux", http.StatusNotImplemented)
++	})
++	m.Post("/stepvm/quiesce", func(w http.ResponseWriter, _ *http.Request) {
++		w.Header().Set("Connection", "close")
++		http.Error(w, "stepvm requires linux", http.StatusNotImplemented)
++	})
++}

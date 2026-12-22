@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-and-sdk:
+    name: Rust Workspace, Patched Upstreams & Python SDK
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake libclang-dev pkg-config libseccomp-dev musl-tools \
+            e2fsprogs iproute2 nftables
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: x86_64-unknown-linux-musl
+
+      - name: Install Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+
+      - name: Install Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cargo clippy (zero warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Cargo unit & storage GC tests (step-store + uffd-forkd + step-daemon)
+        run: |
+          sudo sysctl -w vm.unprivileged_userfaultfd=1
+          cargo test -p step-store -p uffd-forkd -p step-daemon --release
+
+      - name: Verify clean upstream patch application & builds (envd + firecracker)
+        run: |
+          chmod +x build/scripts/*.sh
+          SKIP_KERNEL_FETCH=1 ./build/scripts/fetch_upstreams.sh
+          ./build/scripts/build_envd.sh
+          ./build/scripts/build_firecracker.sh
+
+      - name: Verify static guest PID-1 init & clean-net idempotency
+        run: |
+          mkdir -p dist
+          gcc -static -O2 -Wall -Wextra -Werror build/scripts/guest_init.c -o dist/stepvm-init
+          ./build/scripts/clean_net.sh
+
+      - name: Verify Python SDK package
+        run: |
+          pip install -e sdk/python
+          python3 -m py_compile sdk/python/src/stepvm/__init__.py sdk/python/src/stepvm/client.py bench/state_svc.py bench/run_v1_v4.py bench/plot_results.py

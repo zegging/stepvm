@@ -1,0 +1,182 @@
+{
+  "timestamp_utc": "2026-12-22T10:32:42Z",
+  "host": {
+    "uname": "Linux huiti-home 7.0.0-30-generic #30-Ubuntu SMP PREEMPT_DYNAMIC Fri Jul 31 18:22:54 UTC 2026 x86_64",
+    "cpu_count": 16
+  },
+  "image_bake": {
+    "oci_image": "python:3.12-slim",
+    "block_bake_s": 2.553,
+    "dax_bake_s": 2.946
+  },
+  "all_gates_passed": true,
+  "V1": {
+    "passed": true,
+    "svc_rss_mb": 1571.6,
+    "ephemeral_heavy_step": {
+      "saved_bytes": 137867264,
+      "saved_mib": 131.48,
+      "pause_ms": 308.137,
+      "unbound_pages": 4
+    },
+    "persisted_heavy_step": {
+      "saved_bytes": 338030592,
+      "saved_mib": 322.371,
+      "pause_ms": 582.677,
+      "unbound_pages": 0
+    },
+    "next_echo_step": {
+      "saved_bytes": 5267456,
+      "saved_mib": 5.023,
+      "pause_ms": 18.649
+    },
+    "echo_series_saved_mib": {
+      "count": 5,
+      "min": 3.105,
+      "mean": 3.861,
+      "p50": 3.77,
+      "p95": 5.023,
+      "p99": 5.023,
+      "max": 5.023
+    },
+    "echo_series_pause_ms": {
+      "count": 5,
+      "min": 4.837,
+      "mean": 7.806,
+      "p50": 5.062,
+      "p95": 18.649,
+      "p99": 18.649,
+      "max": 18.649
+    },
+    "e2b_baseline": {
+      "saved_mib_p50": 2201.59,
+      "snapshot_ms_p50": 6258.72
+    }
+  },
+  "V2": {
+    "passed": true,
+    "forward_steps": 100,
+    "forward_pause_ms": {
+      "count": 100,
+      "min": 8.135,
+      "mean": 10.355,
+      "p50": 9.727,
+      "p95": 13.489,
+      "p99": 19.555,
+      "max": 20.087
+    },
+    "sampled_rollbacks": 20,
+    "fs_hash_matches": 20,
+    "svc_hash_matches": 20,
+    "shm_hash_matches": 20,
+    "svc_pid_matches": 20,
+    "host_fc_pid_matches": 20,
+    "constant_guest_svc_pid": 618,
+    "constant_host_fc_pid": 1681220,
+    "continuation_steps_ok": 100,
+    "unique_post_rollback_urandom": 20,
+    "checkout_ms": {
+      "count": 20,
+      "min": 5.096,
+      "mean": 15.386,
+      "p50": 12.999,
+      "p95": 32.031,
+      "p99": 35.688,
+      "max": 35.688
+    },
+    "diff_pages": {
+      "count": 20,
+      "min": 5335.0,
+      "mean": 18980.05,
+      "p50": 15405.0,
+      "p95": 31004.0,
+      "p99": 33054.0,
+      "max": 33054.0
+    },
+    "e2b_baseline": {
+      "restore_first_cmd_p50_ms": 222.16,
+      "same_vmm_process": false
+    }
+  },
+  "V3": {
+    "passed": true,
+    "total_steps": 100,
+    "deleted_snapshots": 90,
+    "kept_snapshots": 10,
+    "cumulative_saved_mib": 991.598,
+    "arena_growth_phys_mib": 991.598,
+    "arena_apparent_mib": 1474.266,
+    "index_growth_kib": 26113.29,
+    "storage_amplification_ratio": 1.0257,
+    "freed_slots": 188944,
+    "reclaimed_phys_mib": 737.922,
+    "dead_slot_physical_reclaim_pct": 99.98,
+    "step_growth_physical_reclaim_pct": 74.42,
+    "post_gc_depth_checks": {
+      "10": {
+        "state_id": 12,
+        "checkout_ms": 16.656,
+        "verified": true
+      },
+      "50": {
+        "state_id": 52,
+        "checkout_ms": 9.029,
+        "verified": true
+      },
+      "100": {
+        "state_id": 102,
+        "checkout_ms": 9.806,
+        "verified": true
+      }
+    },
+    "e2b_baseline": {
+      "storage_amplification_ratio": 13.88,
+      "physical_reclaim_pct": 0.0
+    }
+  },
+  "V4": {
+    "passed": true,
+    "guest_root_mount": "/dev/root / ext4 rw,noatime,dax=always 0 0",
+    "dax_800mib_read_gib_per_s": {
+      "count": 5,
+      "min": 5.177,
+      "mean": 5.218,
+      "p50": 5.232,
+      "p95": 5.256,
+      "p99": 5.256,
+      "max": 5.256
+    },
+    "dax_800mib_read_saved_mib": {
+      "count": 5,
+      "min": 4.637,
+      "mean": 5.035,
+      "p50": 4.848,
+      "p95": 5.773,
+      "p99": 5.773,
+      "max": 5.773
+    },
+    "dax_800mib_read_pause_ms": {
+      "count": 5,
+      "min": 5.805,
+      "mean": 6.445,
+      "p50": 6.131,
+      "p95": 7.804,
+      "p99": 7.804,
+      "max": 7.804
+    },
+    "fork_count": 8,
+    "fork_wall_ms": 422.57,
+    "parent_pss_mib": 2668.03,
+    "ondemand_8branch_added_pss_mib": 579.57,
+    "full_12gib_scan_8branch_total_pss_mib": 2118.76,
+    "incremental_pss_over_1x_shared_pool_mib": 566.95,
+    "parent_isolated_and_intact": true,
+    "unique_branch_post_mutation_hashes": 8,
+    "unique_branch_urandom_entropies": 8,
+    "all_branch_pids_preserved": true,
+    "e2b_baseline": {
+      "fork_8_hugepage_consumed_mib": 3468.0,
+      "fork_8_wall_ms": 785.05
+    }
+  }
+}

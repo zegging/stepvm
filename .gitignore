@@ -1,0 +1,16 @@
+/target/
+/.build/
+/dist/
+*.ext4
+*.sock
+*.vsock
+arena.bin*
+index.bin*
+base_arena
+vms/
+*.snap
+__pycache__/
+.venv/
+*.egg-info/
+sdk/python/build/
+sdk/python/dist/

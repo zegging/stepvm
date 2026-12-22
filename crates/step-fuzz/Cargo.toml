@@ -1,0 +1,18 @@
+[package]
+name = "step-fuzz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Differential rollback SHA-256 verification fuzzer for stepvm"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+step-store = { path = "../step-store" }
+tempfile.workspace = true
